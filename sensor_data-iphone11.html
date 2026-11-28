@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b1116">
+<title>iPhone Sensor Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm flight-instrument panel — precise, legible, alive.
+   IDEA: an avionics glass cockpit for a phone.
+   PICTURE: live traces, an attitude model of the phone, a compass rose and a GPS track.
+   COLOUR and TYPE: deep slate ground, three trace colours (x red, y green, z blue), amber accent; Barlow, tabular figures.
+   LAYOUT: sticky control bar, then a single column of instrument cards on phone, two columns on wider screens. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#eef2f5,#0b1116);--card:light-dark(#ffffff,#121b22);--line:light-dark(#d8e0e6,#22313c);
+  --ink:light-dark(#0f1a22,#e7eef3);--mute:light-dark(#5b6b77,#8ea0ad);--grid:light-dark(#e6ecf0,#1a2731);
+  --x:#ff5a5f;--y:#22c58b;--z:#4ea8ff;--acc:#ffb020;--ok:#22c58b;--bad:#ff5a5f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,-apple-system,sans-serif;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);overflow-x:clip}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line);padding:12px max(4vw,14px)}
+.top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;max-width:1240px;margin:auto}
+h1{font-size:22px;line-height:1.1;margin:0;font-weight:700}
+.status{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mute)}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--mute)}
+.dot.on{background:var(--ok);box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 25%,transparent)}
+.dot.rec{background:var(--bad);animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){.dot.rec{animation:none}}
+.ctrl{display:flex;flex-wrap:wrap;gap:8px;width:100%;max-width:1240px;margin:10px auto 0}
+button{font:600 15px Barlow,system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);
+  background:var(--card);color:var(--ink);cursor:pointer}
+button.primary{background:var(--acc);border-color:var(--acc);color:#1a1200}
+button.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+button:disabled{opacity:.45}
+button:focus-visible{outline:3px solid var(--z);outline-offset:2px}
+main{max-width:1240px;margin:auto;padding:16px max(4vw,14px) 40px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:860px){main{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px}
+.card h2{font-size:18px;margin:0 0 2px;font-weight:700}
+.sub{font-size:13px;color:var(--mute);margin:0 0 10px}
+.fig{position:relative;height:180px}.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.vals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
+.v{background:color-mix(in srgb,var(--bg) 60%,var(--card));border-radius:12px;padding:8px 10px}
+.v b{display:block;font-size:13px;font-weight:600;color:var(--mute)}
+.v span{font-size:20px;font-weight:600}
+.v.x b{color:var(--x)}.v.y b{color:var(--y)}.v.z b{color:var(--z)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+label.tog{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mute);min-height:44px}
+label.tog input{width:20px;height:20px;accent-color:var(--acc)}
+.att{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:center}
+.stage{height:200px;perspective:700px;display:grid;place-items:center}
+.table{transform:rotateX(55deg);transform-style:preserve-3d}
+.phone{width:78px;height:150px;position:relative;transform-style:preserve-3d;transition:transform 60ms linear}
+.face{position:absolute;inset:0;border-radius:16px;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.front{background:linear-gradient(160deg,#2d3c48,#0e161c);border:3px solid #6f8494}
+.front::before{content:"";position:absolute;top:7px;left:50%;width:26px;height:7px;margin-left:-13px;border-radius:5px;background:#000}
+.front::after{content:"TOP";position:absolute;top:22px;width:100%;text-align:center;font:700 11px Barlow,sans-serif;color:var(--acc)}
+.back{background:linear-gradient(160deg,#c9d3da,#8d9ca7);transform:rotateY(180deg)}
+.back::before{content:"";position:absolute;top:10px;left:10px;width:28px;height:28px;border-radius:9px;background:#3a4650}
+.compass svg{width:100%;max-width:200px;display:block;margin:auto}
+.gps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.gps .v span{font-size:17px}
+.track{height:220px;margin-top:10px}
+.full{grid-column:1/-1}
+.msg{font-size:14px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--acc) 18%,var(--card));margin-top:10px;display:none}
+.msg.show{display:block}
+a{color:var(--z)}
+details{font-size:14px;color:var(--mute)}
+details p{margin:.5em 0}
+@media(max-width:600px){.vals{grid-template-columns:repeat(2,minmax(0,1fr))}.gps{grid-template-columns:repeat(2,minmax(0,1fr))}.att{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>iPhone sensors</h1>
+    <div class="status"><span class="dot" id="dot"></span><span id="stat">Idle — tap Start</span></div>
+  </div>
+  <div class="ctrl">
+    <button class="primary" id="bStart">Start sensors</button>
+    <button id="bPause" disabled>Pause</button>
+    <button id="bRec" disabled>Record</button>
+    <button id="bClear">Clear</button>
+    <button id="bDemo">Demo data</button>
+  </div>
+  <div class="msg" id="msg"></div>
+</header>
+
+<main>
+  <section class="card">
+    <div class="row"><div><h2>Accelerometer</h2><p class="sub">m/s² · last 10 s</p></div>
+      <label class="tog"><input type="checkbox" id="grav"> Include gravity</label></div>
+    <div class="fig"><canvas id="cAcc"></canvas></div>
+    <div class="vals">
+      <div class="v x"><b>X</b><span class="num" id="ax">–</span></div>
+      <div class="v y"><b>Y</b><span class="num" id="ay">–</span></div>
+      <div class="v z"><b>Z</b><span class="num" id="az">–</span></div>
+      <div class="v"><b>|a|</b><span class="num" id="am">–</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Gyroscope</h2><p class="sub">Rotation rate, °/s · last 10 s</p>
+    <div class="fig"><canvas id="cGyr"></canvas></div>
+    <div class="vals">
+      <div class="v x"><b>X (β)</b><span class="num" id="gx">–</span></div>
+      <div class="v y"><b>Y (γ)</b><span class="num" id="gy">–</span></div>
+      <div class="v z"><b>Z (α)</b><span class="num" id="gz">–</span></div>
+      <div class="v"><b>|ω|</b><span class="num" id="gm">–</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Orientation</h2><p class="sub">Attitude and compass heading</p>
+    <div class="att">
+      <div class="stage"><div class="table"><div class="phone" id="phone"><div class="face front"></div><div class="face back"></div></div></div></div>
+      <div class="compass">
+        <svg viewBox="-100 -100 200 200" aria-label="Compass">
+          <circle r="92" fill="none" stroke="var(--line)" stroke-width="2"/>
+          <g id="rose"></g>
+          <path d="M0 -84 L9 -60 L-9 -60Z" fill="var(--acc)"/>
+          <text id="hdg" y="10" text-anchor="middle" font-size="30" font-weight="700" fill="var(--ink)" font-family="Barlow,sans-serif">–</text>
+          <text id="hdgN" y="32" text-anchor="middle" font-size="14" fill="var(--mute)" font-family="Barlow,sans-serif"></text>
+        </svg>
+      </div>
+    </div>
+    <div class="vals">
+      <div class="v z"><b>α (yaw)</b><span class="num" id="oa">–</span></div>
+      <div class="v x"><b>β (pitch)</b><span class="num" id="ob">–</span></div>
+      <div class="v y"><b>γ (roll)</b><span class="num" id="og">–</span></div>
+      <div class="v"><b>Heading</b><span class="num" id="oh">–</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row"><div><h2>GPS</h2><p class="sub" id="gpsSub">Waiting for a fix</p></div><a id="maps" href="#" target="_blank" rel="noopener" hidden>Open in Maps</a></div>
+    <div class="gps">
+      <div class="v"><b>Latitude</b><span class="num" id="lat">–</span></div>
+      <div class="v"><b>Longitude</b><span class="num" id="lon">–</span></div>
+      <div class="v"><b>Accuracy</b><span class="num" id="pacc">–</span></div>
+      <div class="v"><b>Altitude</b><span class="num" id="alt">–</span></div>
+      <div class="v"><b>Speed</b><span class="num" id="spd">–</span></div>
+      <div class="v"><b>Course</b><span class="num" id="crs">–</span></div>
+    </div>
+    <div class="fig track"><canvas id="cTrk"></canvas></div>
+  </section>
+
+  <section class="card full">
+    <h2>Stream</h2>
+    <div class="vals">
+      <div class="v"><b>Motion rate</b><span class="num" id="hz">–</span></div>
+      <div class="v"><b>GPS fixes</b><span class="num" id="nfix">0</span></div>
+      <div class="v"><b>Recorded rows</b><span class="num" id="nrec">0</span></div>
+      <div class="v"><b>Elapsed</b><span class="num" id="el">0:00</span></div>
+    </div>
+    <details style="margin-top:12px"><summary>Notes</summary>
+      <p>Safari must load this page over HTTPS, and you must tap Start so iOS can ask for Motion &amp; Orientation and Location permission. If you denied it earlier, reload the page, or clear the site's data in Settings › Apps › Safari › Advanced › Website Data.</p>
+      <p>Safari does not give web pages the raw magnetometer, barometer or ambient-light readings; heading comes from iOS's fused compass. Orientation α on iOS is relative to where the phone pointed at start, so use Heading for true direction.</p>
+      <p>Recording saves one CSV row per motion event, with the latest orientation and GPS values alongside.</p>
+    </details>
+  </section>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const WIN=10000;
+const probe=document.createElement('i');probe.style.display='none';document.body.appendChild(probe);
+const css=v=>{probe.style.color=`var(${v})`;return getComputedStyle(probe).color;};
+const f=(v,d=2)=>v==null||isNaN(v)?'–':(+v).toFixed(d);
+
+class Chart{
+  constructor(cv,keys,minR){this.cv=cv;this.keys=keys;this.minR=minR;this.buf=[];}
+  push(t,v){this.buf.push([t,...v]);const cut=t-WIN;while(this.buf.length&&this.buf[0][0]<cut)this.buf.shift();}
+  clear(){this.buf=[];}
+  draw(now){
+    const cv=this.cv,dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
+    if(cv.width!==W*dpr||cv.height!==H*dpr){cv.width=W*dpr;cv.height=H*dpr;}
+    const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+    let m=this.minR;for(const r of this.buf)for(let i=1;i<r.length;i++){const a=Math.abs(r[i]);if(a>m)m=a;}
+    m=niceMax(m);const L=34,mid=H/2,sy=(H/2-8)/m,sx=(W-L)/WIN;
+    g.strokeStyle=css('--grid');g.lineWidth=1;g.fillStyle=css('--mute');g.font='12px Barlow,sans-serif';g.textAlign='right';
+    for(const k of[-1,-.5,0,.5,1]){const y=mid-k*m*sy;g.beginPath();g.moveTo(L,y);g.lineTo(W,y);g.stroke();
+      if(k!==.5&&k!==-.5)g.fillText(fmtTick(k*m),L-5,y+4);}
+    const cols=[css('--x'),css('--y'),css('--z')];
+    for(let s=0;s<this.keys;s++){g.strokeStyle=cols[s];g.lineWidth=1.8;g.beginPath();let first=true;
+      for(const r of this.buf){const x=L+(r[0]-(now-WIN))*sx,y=mid-r[s+1]*sy;first?g.moveTo(x,y):g.lineTo(x,y);first=false;}
+      g.stroke();}
+  }
+}
+function niceMax(m){const p=10**Math.floor(Math.log10(m));for(const s of[1,2,2.5,5,10])if(s*p>=m)return s*p;return m;}
+function fmtTick(v){return Math.abs(v)>=100?v.toFixed(0):Math.abs(v)>=10?v.toFixed(0):v.toFixed(1);}
+
+const cAcc=new Chart($('cAcc'),3,2),cGyr=new Chart($('cGyr'),3,20);
+const S={running:false,paused:false,demo:false,rec:false,rows:[],t0:0,last:{},times:[],track:[],fixes:0,wl:null,watch:null,demoTimer:null};
+
+// compass rose
+{let h='';for(let d=0;d<360;d+=10){const big=d%30===0,r1=big?74:80,a=d*Math.PI/180;
+  h+=`<line x1="${Math.sin(a)*r1}" y1="${-Math.cos(a)*r1}" x2="${Math.sin(a)*90}" y2="${-Math.cos(a)*90}" stroke="var(--mute)" stroke-width="${big?2:1}"/>`;}
+ [['N',0,'var(--bad)'],['E',90,'var(--mute)'],['S',180,'var(--mute)'],['W',270,'var(--mute)']].forEach(([t,d,c])=>{const a=d*Math.PI/180;
+  h+=`<text x="${Math.sin(a)*60}" y="${-Math.cos(a)*60+6}" text-anchor="middle" font-size="17" font-weight="700" fill="${c}" font-family="Barlow,sans-serif">${t}</text>`;});
+ $('rose').innerHTML=h;}
+const dirName=h=>['N','NE','E','SE','S','SW','W','NW'][Math.round(h/45)%8];
+
+function msg(t){const m=$('msg');m.textContent=t||'';m.classList.toggle('show',!!t);}
+function setStatus(){const d=$('dot');d.className='dot'+(S.rec?' rec':S.running&&!S.paused?' on':'');
+  $('stat').textContent=!S.running?'Idle — tap Start':S.paused?'Paused':S.rec?'Recording':S.demo?'Live (demo data)':'Live';
+  $('bPause').disabled=$('bRec').disabled=!S.running;$('bPause').textContent=S.paused?'Resume':'Pause';
+  $('bRec').textContent=S.rec?'Stop & save CSV':'Record';$('bRec').className=S.rec?'danger':'';
+  $('bStart').textContent=S.running?'Stop':'Start sensors';$('bDemo').disabled=S.running&&!S.demo;}
+
+// ---------- handlers ----------
+function onMotion(t,acc,accG,rot){
+  if(S.paused)return;
+  const useG=$('grav').checked,a=useG?accG:acc;
+  if(a){cAcc.push(t,[a.x,a.y,a.z]);$('ax').textContent=f(a.x);$('ay').textContent=f(a.y);$('az').textContent=f(a.z);
+    $('am').textContent=f(Math.hypot(a.x,a.y,a.z));}
+  if(rot){cGyr.push(t,[rot.beta,rot.gamma,rot.alpha]);$('gx').textContent=f(rot.beta,1);$('gy').textContent=f(rot.gamma,1);
+    $('gz').textContent=f(rot.alpha,1);$('gm').textContent=f(Math.hypot(rot.alpha,rot.beta,rot.gamma),1);}
+  S.times.push(t);while(S.times.length&&S.times[0]<t-1000)S.times.shift();
+  if(S.rec){const o=S.last,p=S.lastPos||{};
+    S.rows.push([Math.round(t-S.t0),acc?.x,acc?.y,acc?.z,accG?.x,accG?.y,accG?.z,rot?.beta,rot?.gamma,rot?.alpha,o.a,o.b,o.g,o.h,p.lat,p.lon,p.alt,p.acc,p.spd]);}
+}
+function onOrient(a,b,g,h){
+  if(S.paused)return;S.last={a,b,g,h};
+  $('oa').textContent=f(a,1)+'°';$('ob').textContent=f(b,1)+'°';$('og').textContent=f(g,1)+'°';
+  $('phone').style.transform=`rotateZ(${-(a||0)}deg) rotateX(${-(b||0)}deg) rotateY(${g||0}deg)`;
+  if(h!=null&&!isNaN(h)){$('oh').textContent=f(h,0)+'°';$('hdg').textContent=f(h,0)+'°';$('hdgN').textContent=dirName(h);
+    $('rose').setAttribute('transform',`rotate(${-h})`);}
+}
+function onPos(p){
+  if(S.paused)return;S.fixes++;$('nfix').textContent=S.fixes;S.lastPos=p;
+  $('lat').textContent=f(p.lat,6);$('lon').textContent=f(p.lon,6);$('pacc').textContent=f(p.acc,0)+' m';
+  $('alt').textContent=p.alt==null?'–':f(p.alt,0)+' m';$('spd').textContent=p.spd==null?'–':f(p.spd*3.6,1)+' km/h';
+  $('crs').textContent=p.crs==null||isNaN(p.crs)?'–':f(p.crs,0)+'°';
+  $('gpsSub').textContent='Fix at '+new Date(p.ts).toLocaleTimeString();
+  const m=$('maps');m.hidden=false;m.href=`https://maps.apple.com/?ll=${p.lat},${p.lon}&q=${encodeURIComponent('My location')}`;
+  S.track.push(p);if(S.track.length>3000)S.track.shift();drawTrack();
+}
+function drawTrack(){
+  const cv=$('cTrk'),dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
+  if(cv.width!==W*dpr||cv.height!==H*dpr){cv.width=W*dpr;cv.height=H*dpr;}
+  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+  g.strokeStyle=css('--line');g.strokeRect(.5,.5,W-1,H-1);g.fillStyle=css('--mute');g.font='13px Barlow,sans-serif';
+  const T=S.track;if(!T.length){g.textAlign='center';g.fillText('Track appears here as you move',W/2,H/2);return;}
+  const o=T[0],k=Math.cos(o.lat*Math.PI/180);
+  const P=T.map(p=>[(p.lon-o.lon)*111320*k,(p.lat-o.lat)*110540]);
+  let ext=20;for(const[x,y]of P)ext=Math.max(ext,Math.abs(x),Math.abs(y));
+  const last=T[T.length-1];ext=Math.max(ext,(last.acc||0));
+  // centre on bounding box
+  let mx=0,my=0;{const xs=P.map(p=>p[0]),ys=P.map(p=>p[1]);mx=(Math.min(...xs)+Math.max(...xs))/2;my=(Math.min(...ys)+Math.max(...ys))/2;
+    ext=Math.max(20,(Math.max(...xs)-Math.min(...xs))/2,(Math.max(...ys)-Math.min(...ys))/2,last.acc||0);}
+  const sc=(Math.min(W,H)/2-16)/ext,X=x=>W/2+(x-mx)*sc,Y=y=>H/2-(y-my)*sc;
+  const lp=P[P.length-1];
+  g.globalAlpha=.15;g.fillStyle=css('--z');g.beginPath();g.arc(X(lp[0]),Y(lp[1]),Math.max(4,(last.acc||0)*sc),0,7);g.fill();g.globalAlpha=1;
+  g.strokeStyle=css('--acc');g.lineWidth=2.5;g.lineJoin='round';g.beginPath();P.forEach(([x,y],i)=>i?g.lineTo(X(x),Y(y)):g.moveTo(X(x),Y(y)));g.stroke();
+  g.fillStyle=css('--y');g.beginPath();g.arc(X(P[0][0]),Y(P[0][1]),5,0,7);g.fill();
+  g.fillStyle=css('--z');g.beginPath();g.arc(X(lp[0]),Y(lp[1]),6,0,7);g.fill();
+  // scale bar
+  const target=ext/2,p10=10**Math.floor(Math.log10(target)),len=[1,2,5,10].map(s=>s*p10).filter(v=>v<=target).pop()||p10;
+  g.strokeStyle=css('--mute');g.lineWidth=2;g.beginPath();g.moveTo(12,H-14);g.lineTo(12+len*sc,H-14);g.stroke();
+  g.fillStyle=css('--mute');g.textAlign='left';g.fillText(len>=1000?len/1000+' km':len+' m',14,H-20);
+  g.textAlign='right';g.fillText('N ↑',W-10,20);
+}
+
+// ---------- real sensors ----------
+const dm=e=>onMotion(performance.now(),e.acceleration,e.accelerationIncludingGravity,e.rotationRate);
+const dor=e=>{let h=e.webkitCompassHeading;if(h==null&&e.absolute&&e.alpha!=null)h=(360-e.alpha)%360;onOrient(e.alpha,e.beta,e.gamma,h);};
+async function startReal(){
+  if(!window.isSecureContext){msg('This page is not on HTTPS, so iOS blocks the sensors. Host it over HTTPS (see the setup notes) and open that link in Safari.');return false;}
+  let note=[];
+  try{if(typeof DeviceMotionEvent!=='undefined'&&typeof DeviceMotionEvent.requestPermission==='function'){
+      if(await DeviceMotionEvent.requestPermission()!=='granted')note.push('Motion permission was denied.');}
+    if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+      if(await DeviceOrientationEvent.requestPermission()!=='granted')note.push('Orientation permission was denied.');}
+  }catch(err){note.push('Could not ask for motion permission: '+err.message);}
+  addEventListener('devicemotion',dm);addEventListener('deviceorientation',dor);
+  if('geolocation' in navigator){
+    S.watch=navigator.geolocation.watchPosition(
+      p=>onPos({lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,alt:p.coords.altitude,spd:p.coords.speed,crs:p.coords.heading,ts:p.timestamp}),
+      e=>{$('gpsSub').textContent='GPS: '+e.message;},{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+  }else note.push('Geolocation is not available.');
+  msg(note.join(' '));
+  setTimeout(()=>{if(S.running&&!S.demo&&!S.times.length)msg((note.join(' ')+' No motion data yet — check Settings › Apps › Safari › Motion & Orientation Access, then reload.').trim());},2500);
+  return true;
+}
+function stopReal(){removeEventListener('devicemotion',dm);removeEventListener('deviceorientation',dor);
+  if(S.watch!=null)navigator.geolocation.clearWatch(S.watch);S.watch=null;}
+
+// ---------- demo ----------
+function startDemo(){
+  const lat0=3.1579,lon0=101.7116;let step=0,yaw=0;
+  S.demoTimer=setInterval(()=>{const t=performance.now(),s=t/1000;step++;
+    const ax=Math.sin(s*2.1)*1.2+Math.random()*.2,ay=Math.sin(s*1.3+1)*0.8+Math.random()*.2,az=Math.sin(s*4)*1.6+Math.random()*.3;
+    const b=35+Math.sin(s*.6)*25,g=Math.sin(s*.9)*30;yaw=(yaw+.25)%360;
+    const rot={alpha:Math.cos(s*.5)*20,beta:Math.cos(s*.6)*25*.6*57.3/40,gamma:Math.cos(s*.9)*30*.9*57.3/40};
+    onMotion(t,{x:ax,y:ay,z:az},{x:ax+Math.sin(g*Math.PI/180)*9.81,y:ay+Math.sin(b*Math.PI/180)*9.81,z:az-9.81*Math.cos(b*Math.PI/180)},rot);
+    onOrient(yaw,b,g,(360-yaw)%360);
+    if(step%60===0){const k=S.fixes;onPos({lat:lat0+k*0.000012+Math.sin(k/9)*0.00004,lon:lon0+Math.sin(k/14)*0.00012,acc:5+Math.random()*4,alt:58+Math.random()*2,spd:1.4,crs:(k*4)%360,ts:Date.now()});}
+  },1000/60);
+}
+function stopDemo(){clearInterval(S.demoTimer);S.demoTimer=null;}
+
+// ---------- controls ----------
+async function wake(){try{if(navigator.wakeLock&&S.running)S.wl=await navigator.wakeLock.request('screen');}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')wake();});
+async function start(demo){
+  S.demo=demo;S.t0=performance.now();S.running=true;S.paused=false;
+  if(demo)startDemo();else if(!(await startReal())){S.running=false;setStatus();return;}
+  wake();setStatus();
+}
+function stop(){if(S.rec)saveCSV();S.demo?stopDemo():stopReal();S.running=false;S.demo=false;S.paused=false;
+  try{S.wl&&S.wl.release();}catch(e){}S.wl=null;setStatus();}
+$('bStart').onclick=()=>S.running?stop():start(false);
+$('bDemo').onclick=()=>S.running?stop():start(true);
+$('bPause').onclick=()=>{S.paused=!S.paused;setStatus();};
+$('bClear').onclick=()=>{cAcc.clear();cGyr.clear();S.track=[];S.fixes=0;$('nfix').textContent=0;drawTrack();};
+$('bRec').onclick=()=>{if(S.rec){saveCSV();}else{S.rows=[];S.t0=performance.now();S.rec=true;}setStatus();};
+$('grav').onchange=()=>cAcc.clear();
+function saveCSV(){
+  S.rec=false;const head='t_ms,acc_x,acc_y,acc_z,accg_x,accg_y,accg_z,gyro_x,gyro_y,gyro_z,alpha,beta,gamma,heading,lat,lon,alt_m,gps_acc_m,speed_mps';
+  const csv=head+'\n'+S.rows.map(r=>r.map(v=>v==null||isNaN(v)?'':+(+v).toFixed(6)).join(',')).join('\n');
+  const name='iphone-sensors-'+new Date().toISOString().replace(/[:.]/g,'-').slice(0,19)+'.csv';
+  const blob=new Blob([csv],{type:'text/csv'}),file=new File([blob],name,{type:'text/csv'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){navigator.share({files:[file],title:name}).catch(()=>dl(blob,name));}else dl(blob,name);
+  msg(`Saved ${S.rows.length} rows as ${name}.`);setStatus();
+}
+function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);}
+
+// ---------- render loop ----------
+function loop(){const now=performance.now();
+  if(!S.paused){cAcc.draw(now);cGyr.draw(now);}
+  $('hz').textContent=S.running?S.times.length+' Hz':'–';
+  $('nrec').textContent=S.rows.length.toLocaleString();
+  if(S.running){const e=Math.floor((now-S.t0)/1000);$('el').textContent=Math.floor(e/60)+':'+String(e%60).padStart(2,'0');}
+  requestAnimationFrame(loop);}
+const ro=new ResizeObserver(()=>drawTrack());ro.observe($('cTrk'));
+setStatus();drawTrack();loop();
+}
+</script>
+</body>
+</html>
