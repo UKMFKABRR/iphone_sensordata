@@ -69,6 +69,13 @@ label.tog input{width:20px;height:20px;accent-color:var(--acc)}
 .gps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .gps .v span{font-size:17px}
 .track{height:220px;margin-top:10px}
+.mapctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.mapctl button{width:44px;padding:0;font-size:20px}
+select{font:600 15px Barlow,system-ui,sans-serif;min-height:44px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.gmap{position:relative;height:clamp(280px,55vh,460px);margin-top:10px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:var(--grid)}
+.gmap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.gmEmpty{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:15px}
+.gmEmpty[hidden]{display:none}
 .full{grid-column:1/-1}
 .msg{font-size:14px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--acc) 18%,var(--card));margin-top:10px;display:none}
 .msg.show{display:block}
@@ -151,6 +158,20 @@ details p{margin:.5em 0}
       <div class="v"><b>Course</b><span class="num" id="crs">–</span></div>
     </div>
     <div class="fig track"><canvas id="cTrk"></canvas></div>
+  </section>
+
+  <section class="card full">
+    <div class="row">
+      <div><h2>Google Maps</h2><p class="sub" id="gmSub">Map appears after the first GPS fix</p></div>
+      <div class="mapctl">
+        <label class="tog"><input type="checkbox" id="gmFollow" checked> Follow me</label>
+        <select id="gmType" aria-label="Map type"><option value="m">Map</option><option value="k">Satellite</option><option value="h">Hybrid</option></select>
+        <button id="gmOut" aria-label="Zoom out">−</button><button id="gmIn" aria-label="Zoom in">+</button>
+      </div>
+    </div>
+    <div class="gmap"><iframe id="gmap" title="Google Map of current location" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+      <div class="gmEmpty" id="gmEmpty">Waiting for GPS fix…</div></div>
+    <p class="sub" style="margin:10px 0 0"><a id="gmLink" href="#" target="_blank" rel="noopener" hidden>Open this spot in Google Maps</a></p>
   </section>
 
   <section class="card full">
@@ -244,6 +265,7 @@ function onPos(p){
   $('gpsSub').textContent='Fix at '+new Date(p.ts).toLocaleTimeString();
   const m=$('maps');m.hidden=false;m.href=`https://maps.apple.com/?ll=${p.lat},${p.lon}&q=${encodeURIComponent('My location')}`;
   S.track.push(p);if(S.track.length>3000)S.track.shift();drawTrack();
+  updateGMap(p,false);
 }
 function drawTrack(){
   const cv=$('cTrk'),dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
@@ -322,6 +344,30 @@ function stop(){if(S.rec)saveCSV();S.demo?stopDemo():stopReal();S.running=false;
 $('bStart').onclick=()=>S.running?stop():start(false);
 $('bDemo').onclick=()=>S.running?stop():start(true);
 $('bPause').onclick=()=>{S.paused=!S.paused;setStatus();};
+// ---------- Google Maps (keyless embed) ----------
+const GM={zoom:17,last:null,lastT:0};
+function distM(a,b){const R=6371000,r=Math.PI/180,dLat=(b.lat-a.lat)*r,dLon=(b.lon-a.lon)*r;
+  const h=Math.sin(dLat/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dLon/2)**2;return 2*R*Math.asin(Math.sqrt(h));}
+function updateGMap(p,force){
+  if(!p)return;
+  const ll=p.lat.toFixed(6)+','+p.lon.toFixed(6);
+  $('gmLink').hidden=false;$('gmLink').href='https://www.google.com/maps/search/?api=1&query='+ll;
+  const now=Date.now();
+  if(!force){
+    if(GM.last&&!$('gmFollow').checked)return;
+    if(GM.last&&(distM(GM.last,p)<10||now-GM.lastT<5000))return;
+  }
+  GM.last={lat:p.lat,lon:p.lon};GM.lastT=now;
+  $('gmap').src=`https://maps.google.com/maps?q=${ll}&z=${GM.zoom}&t=${$('gmType').value}&hl=en&output=embed`;
+  $('gmEmpty').hidden=true;
+  $('gmSub').textContent=`Centred on ${ll} · updated ${new Date().toLocaleTimeString()} · zoom ${GM.zoom}`;
+}
+const gmRefresh=()=>updateGMap(S.lastPos,true);
+$('gmType').onchange=gmRefresh;
+$('gmIn').onclick=()=>{GM.zoom=Math.min(21,GM.zoom+1);gmRefresh();};
+$('gmOut').onclick=()=>{GM.zoom=Math.max(3,GM.zoom-1);gmRefresh();};
+$('gmFollow').onchange=()=>{if($('gmFollow').checked)gmRefresh();};
+
 $('bClear').onclick=()=>{cAcc.clear();cGyr.clear();S.track=[];S.fixes=0;$('nfix').textContent=0;drawTrack();};
 $('bRec').onclick=()=>{if(S.rec){saveCSV();}else{S.rows=[];S.t0=performance.now();S.rec=true;}setStatus();};
 $('grav').onchange=()=>cAcc.clear();
